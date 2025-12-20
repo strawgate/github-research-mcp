@@ -2,10 +2,10 @@ from typing import Any
 
 import pytest
 from fastmcp import Client, FastMCP
-from fastmcp.experimental.sampling.handlers.openai import BaseLLMSamplingHandler
 from pydantic import BaseModel, Field
 
 from github_research_mcp.sampling.utility import new_sampling_message, structured_sample, tool_calling_sample
+from github_research_mcp.vendored.google_genai import GoogleGenaiSamplingHandler
 from tests.servers.test_summary import get_result_from_call_tool_result
 
 
@@ -30,7 +30,7 @@ class AMadeUpPerson(BaseModel):
 
 
 @pytest.fixture
-async def sampling_server(sampling_handler: BaseLLMSamplingHandler, tool_server: FastMCP[Any]) -> FastMCP[Any]:
+async def sampling_server(sampling_handler: GoogleGenaiSamplingHandler, tool_server: FastMCP[Any]) -> FastMCP[Any]:
     fastmcp = FastMCP[Any](
         name="Test Server",
         sampling_handler=sampling_handler,

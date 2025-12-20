@@ -5,7 +5,6 @@ from typing import Any, overload
 import pytest
 from fastmcp import FastMCP
 from fastmcp.client.client import CallToolResult
-from fastmcp.experimental.sampling.handlers.base import BaseLLMSamplingHandler
 from fastmcp.server.middleware.logging import StructuredLoggingMiddleware
 from githubkit.github import GitHub
 from openai import OpenAI
@@ -38,7 +37,7 @@ def github_client(githubkit_client: GitHub[Any]) -> GitHub[Any]:
 
 
 @pytest.fixture
-def sampling_handler() -> BaseLLMSamplingHandler:
+def sampling_handler() -> GoogleGenaiSamplingHandler:
     return GoogleGenaiSamplingHandler(default_model=OPENAI_MODEL or "gemini-2.5-flash")
 
 
@@ -142,7 +141,7 @@ def e2e_file_from_missing_ref(e2e_repository: E2ERepository) -> E2ERepositoryFil
 
 
 @pytest.fixture
-def fastmcp(sampling_handler: BaseLLMSamplingHandler, logging_middleware: StructuredLoggingMiddleware):
+def fastmcp(sampling_handler: GoogleGenaiSamplingHandler, logging_middleware: StructuredLoggingMiddleware):
     return FastMCP(
         name="GitHub Research MCP",
         sampling_handler=sampling_handler,

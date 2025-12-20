@@ -1,6 +1,6 @@
 import os
 
-from fastmcp.experimental.sampling.handlers.openai import OpenAISamplingHandler
+from fastmcp.client.sampling.handlers.openai import OpenAISamplingHandler
 from fastmcp.utilities.logging import get_logger
 
 from github_research_mcp.vendored.google_genai import GoogleGenaiSamplingHandler

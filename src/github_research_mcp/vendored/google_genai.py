@@ -1,7 +1,6 @@
 from collections.abc import Sequence
 from typing import override
 
-from fastmcp.experimental.sampling.handlers.base import BaseLLMSamplingHandler
 from google.genai import Client as GoogleGenaiClient
 from google.genai.types import (
     Candidate,
@@ -27,7 +26,7 @@ from mcp.types import (
 from mcp.types import CreateMessageRequestParams as SamplingParams
 
 
-class GoogleGenaiSamplingHandler(BaseLLMSamplingHandler):
+class GoogleGenaiSamplingHandler:
     def __init__(self, default_model: str, client: GoogleGenaiClient | None = None):
         self.client: GoogleGenaiClient = client or GoogleGenaiClient()
         self.default_model: str = default_model
