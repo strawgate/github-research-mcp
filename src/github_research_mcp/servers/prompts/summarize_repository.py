@@ -108,7 +108,16 @@ For this reason you should almost never use more than a couple related keywords 
 """
 
 OUTPUT_FORMAT = """
-# Output Format for Summary (use these exact section titles):
+# Output Format for Summary
+
+When you have completed your research, you MUST call the `final_response` tool to submit your output.
+Do NOT return a text response - always use the `final_response` tool with:
+- `name`: The repository name
+- `full_name`: The full repository name (owner/repo)
+- `description`: The repository description (can be null)
+- `summary`: Your generated AGENTS.md content following the format below
+
+## AGENTS.md Format (use these exact section titles):
 Preserve this section order. Keep each section ≤5 bullets (≤80-120 words total) unless complexity warrants more.
 
 ## Architecture Overview

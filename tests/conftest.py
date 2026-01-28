@@ -5,14 +5,13 @@ from typing import Any, overload
 import pytest
 from fastmcp import FastMCP
 from fastmcp.client.client import CallToolResult
-from fastmcp.experimental.sampling.handlers.base import BaseLLMSamplingHandler
+from fastmcp.experimental.sampling.handlers.openai import OpenAISamplingHandler
 from fastmcp.server.middleware.logging import StructuredLoggingMiddleware
 from githubkit.github import GitHub
 from openai import OpenAI
 from pydantic import BaseModel
 
 from github_research_mcp.clients.github import get_githubkit_client
-from github_research_mcp.vendored.google_genai import GoogleGenaiSamplingHandler
 
 OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL")
@@ -38,8 +37,9 @@ def github_client(githubkit_client: GitHub[Any]) -> GitHub[Any]:
 
 
 @pytest.fixture
-def sampling_handler() -> BaseLLMSamplingHandler:
-    return GoogleGenaiSamplingHandler(default_model=OPENAI_MODEL or "gemini-2.5-flash")
+def sampling_handler():
+    return OpenAISamplingHandler(default_model=OPENAI_MODEL or "gpt-4o")  # pyright: ignore[reportArgumentType]
+    # return GoogleGenaiSamplingHandler(default_model=OPENAI_MODEL or "gemini-2.5-flash")
 
 
 @pytest.fixture
@@ -142,7 +142,7 @@ def e2e_file_from_missing_ref(e2e_repository: E2ERepository) -> E2ERepositoryFil
 
 
 @pytest.fixture
-def fastmcp(sampling_handler: BaseLLMSamplingHandler, logging_middleware: StructuredLoggingMiddleware):
+def fastmcp(sampling_handler, logging_middleware: StructuredLoggingMiddleware):
     return FastMCP(
         name="GitHub Research MCP",
         sampling_handler=sampling_handler,

@@ -28,7 +28,17 @@
             "module": "github_research_mcp.agents_md",
             "cwd": "${workspaceFolder}",
             "envFile": "${workspaceFolder}/.env",
-            "args": ["--mcp-transport", "streamable-http"]
+            "args": ["--mcp-transport", "streamable-http"],
+            "justMyCode": false
+        },
+        {
+            "name": "Code Search Server",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "github_research_mcp.code_search",
+            "cwd": "${workspaceFolder}",
+            "envFile": "${workspaceFolder}/.env",
+            "args": ["--mcp-transport=streamable-http"]
         },
         // Debug Tests config
         {
