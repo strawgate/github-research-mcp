@@ -10,7 +10,7 @@ logger = get_logger(__name__)
 
 def get_sampling_handler() -> GoogleGenaiSamplingHandler | OpenAISamplingHandler | None:
     if os.getenv("GOOGLE_API_KEY"):
-        return GoogleGenaiSamplingHandler(default_model=os.getenv("GOOGLE_MODEL") or "gemini-2.5-flash")
+        return GoogleGenaiSamplingHandler(default_model=os.getenv("GOOGLE_MODEL") or "gemini-3-flash-preview")
 
     if os.getenv("OPENAI_API_KEY"):
         return OpenAISamplingHandler(default_model=os.getenv("OPENAI_MODEL") or "gpt-4o")  # pyright: ignore[reportArgumentType]

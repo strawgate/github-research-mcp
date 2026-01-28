@@ -3,7 +3,6 @@ from datetime import datetime
 from typing import ClassVar, Literal, Self
 
 from fastmcp.utilities.logging import get_logger
-from githubkit.versions.v2022_11_28.models import CodeSearchResultItem as GitHubKitCodeSearchResultItem
 from githubkit.versions.v2022_11_28.models import (
     ContentFile as GitHubKitContentFile,
 )
@@ -159,32 +158,6 @@ class RepositoryFileWithContent(BaseModel):
         return self.model_copy(
             update={"content": self.content.truncate(truncate_lines=truncate_lines, truncate_characters=truncate_characters)}
         )
-
-
-class RepositoryFileWithLineMatches(BaseModel):
-    """A file with its path and line matches from a search result."""
-
-    path: str = Field(description="The path of the file.")
-    matches: list[str] = Field(description="The fragments of the file that match the search query.")
-    keywords: list[str] = Field(description="The keywords from the search that match the file.")
-
-    @classmethod
-    def from_code_search_result_item(cls, code_search_result_item: GitHubKitCodeSearchResultItem) -> Self:
-        if not code_search_result_item.text_matches:
-            msg = f"Expected a list of SearchResultTextMatchesItems, got {type(code_search_result_item.text_matches)}"
-            raise TypeError(msg)
-
-        keyword_matches: set[str] = set()
-        text_matches: list[str] = []
-
-        for text_match in code_search_result_item.text_matches:
-            if matches := text_match.matches:
-                keyword_matches.update(match.text for match in matches if match.text)
-
-            if text_match.fragment:
-                text_matches.append(text_match.fragment)
-
-        return cls(path=code_search_result_item.path, matches=text_matches, keywords=sorted(keyword_matches))
 
 
 class GitReference(BaseModel):

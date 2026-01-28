@@ -12,7 +12,7 @@ from inline_snapshot import snapshot
 from github_research_mcp.clients.github import GitHubResearchClient
 from github_research_mcp.servers.code import CodeServer
 from github_research_mcp.servers.research import ResearchServer
-from github_research_mcp.servers.summary import SummaryServer
+from github_research_mcp.servers.summary import AgentsMdServer
 from tests.conftest import E2ERepository, dump_list_for_snapshot
 
 
@@ -46,24 +46,24 @@ def code_server() -> Generator[CodeServer, Any, None]:
 
 
 async def test_init(github_research_client: GitHubResearchClient, code_server: CodeServer) -> None:
-    summary_server = SummaryServer(
+    agents_md_server = AgentsMdServer(
         research_server=ResearchServer(research_client=github_research_client),
         code_server=code_server,
     )
-    assert summary_server is not None
+    assert agents_md_server is not None
 
 
 @pytest.fixture
-def summary_server(github_research_client: GitHubResearchClient, code_server: CodeServer) -> SummaryServer:
-    return SummaryServer(
+def agents_md_server(github_research_client: GitHubResearchClient, code_server: CodeServer) -> AgentsMdServer:
+    return AgentsMdServer(
         research_server=ResearchServer(research_client=github_research_client),
         code_server=code_server,
     )
 
 
 @pytest.fixture
-def summary_mcp(fastmcp: FastMCP, summary_server: SummaryServer) -> FastMCP[Any]:
-    return summary_server.register_tools(fastmcp=fastmcp)
+def summary_mcp(fastmcp: FastMCP, agents_md_server: AgentsMdServer) -> FastMCP[Any]:
+    return agents_md_server.register_tools(fastmcp=fastmcp)
 
 
 @pytest.fixture

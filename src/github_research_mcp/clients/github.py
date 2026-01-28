@@ -31,6 +31,10 @@ from github_research_mcp.models.graphql.issue_or_pull_request import (
     GqlSearchIssues,
     GqlSearchPullRequests,
 )
+from github_research_mcp.models.graphql.pull_request_reviews import (
+    GqlListPullRequests,
+    PullRequestSummary,
+)
 from github_research_mcp.models.repository.tree import FilteredRepositoryTree, PrunedRepositoryTree, RepositoryTree
 
 if TYPE_CHECKING:
@@ -414,6 +418,7 @@ class GitHubResearchClient:
         pull_request_number: int,
         limit_comments: int = DEFAULT_ISSUE_COMMENTS_LIMIT,
         limit_related_items: int = DEFAULT_ISSUE_RELATED_ITEMS_LIMIT,
+        limit_reviews: int = 20,
         error_on_not_found: Literal[True] = True,
     ) -> GqlPullRequestWithDetails: ...
 
@@ -425,6 +430,7 @@ class GitHubResearchClient:
         pull_request_number: int,
         limit_comments: int = DEFAULT_ISSUE_COMMENTS_LIMIT,
         limit_related_items: int = DEFAULT_ISSUE_RELATED_ITEMS_LIMIT,
+        limit_reviews: int = 20,
         error_on_not_found: Literal[False] = False,
     ) -> GqlPullRequestWithDetails | None: ...
 
@@ -435,9 +441,10 @@ class GitHubResearchClient:
         pull_request_number: int,
         limit_comments: int = DEFAULT_ISSUE_COMMENTS_LIMIT,
         limit_related_items: int = DEFAULT_ISSUE_RELATED_ITEMS_LIMIT,
+        limit_reviews: int = 20,
         error_on_not_found: bool = False,
     ) -> GqlPullRequestWithDetails | None:
-        """Get a pull request."""
+        """Get a pull request with comments, timeline events, and reviews."""
 
         query_variables = GqlGetPullRequest.to_graphql_query_variables(
             owner=owner,
@@ -445,6 +452,7 @@ class GitHubResearchClient:
             pull_request_number=pull_request_number,
             limit_comments=limit_comments,
             limit_events=limit_related_items,
+            limit_reviews=limit_reviews,
         )
 
         gql_get_pull_request: GqlGetPullRequest | None = await self._perform_graphql_query(
@@ -719,63 +727,6 @@ class GitHubResearchClient:
 
         return repository_tree
 
-    # async def search_code(
-    #     self,
-    #     code_search_query: CodeSearchQuery,
-    #     per_page: int = 100,
-    #     page: int = 1,
-    # ) -> SearchCodeResult:
-    #     """Execute a code search and return the results."""
-
-    #     response: GitHubKitSearchCodeGetResponse200 = await self._perform_rest_request(
-    #         action="Search code",
-    #         log_request=True,
-    #         error_on_not_found=True,
-    #         method=self.githubkit_client.rest.search.async_code,
-    #         q=code_search_query.to_query(),
-    #         per_page=per_page,
-    #         page=page,
-    #         headers={"Accept": "application/vnd.github.text-match+json"},
-    #     )
-
-    #     matches: list[RepositoryFileWithLineMatches] = [
-    #         RepositoryFileWithLineMatches.from_code_search_result_item(code_search_result_item=code_search_result_item)
-    #         for code_search_result_item in response.items
-    #     ]
-
-    #     return SearchCodeResult(
-    #         code_search_query=code_search_query,
-    #         matches=matches,
-    #     )
-
-    # async def search_code_by_keywords(
-    #     self,
-    #     owner: str,
-    #     repo: str,
-    #     keywords: set[str],
-    # ) -> list[RepositoryFileWithLineMatches]:
-    #     """Search for code in a repository by the provided keywords."""
-
-    #     escaped_keywords: list[str] = [f'"{keyword}"' for keyword in sorted(keywords)]
-
-    #     keyword_query = " ".join(escaped_keywords)
-
-    #     query: str = f"repo:{owner}/{repo} {keyword_query}"
-
-    #     response: GitHubKitSearchCodeGetResponse200 = await self._perform_rest_request(
-    #         action="Search code by keywords",
-    #         log_request=True,
-    #         error_on_not_found=True,
-    #         method=self.githubkit_client.rest.search.async_code,
-    #         q=query,
-    #         headers={"Accept": "application/vnd.github.text-match+json"},
-    #     )
-
-    #     return [
-    #         RepositoryFileWithLineMatches.from_code_search_result_item(code_search_result_item=code_search_result_item)
-    #         for code_search_result_item in response.items
-    #     ]
-
     async def search_pull_requests(
         self,
         query: str,
@@ -918,3 +869,33 @@ class GitHubResearchClient:
             limit_issue_body_size=limit_issue_body_size,
             limit_comment_body_size=limit_comment_body_size,
         )
+
+    async def list_pull_requests(
+        self,
+        owner: str,
+        repo: str,
+        limit: int = 100,
+        states: list[str] | None = None,
+    ) -> list[PullRequestSummary]:
+        """List pull requests with optional state filter.
+
+        Args:
+            owner: The owner of the repository.
+            repo: The name of the repository.
+            limit: Maximum number of PRs to fetch from API (default 100, max 100).
+            states: List of states to filter by: OPEN, CLOSED, MERGED.
+                    CLOSED includes merged PRs. Default is ["CLOSED"].
+        """
+        query_variables = GqlListPullRequests.to_graphql_query_variables(
+            owner=owner,
+            repo=repo,
+            limit=min(limit, 100),  # GraphQL limit is 100
+            states=states,
+        )
+
+        gql_result: GqlListPullRequests = await self._perform_graphql_query(
+            query_model=GqlListPullRequests,
+            variables=query_variables,
+        )
+
+        return gql_result.repository.pull_requests

@@ -10,6 +10,7 @@ from fastmcp.server.dependencies import get_context
 from fastmcp.server.sampling import SamplingResult, SamplingTool
 from fastmcp.server.server import FastMCP
 from fastmcp.tools import Tool
+from fastmcp.tools.tool_transform import ArgTransform, TransformedTool
 from fastmcp.utilities.logging import get_logger
 from mcp.types import ModelHint, ModelPreferences
 from pydantic import BaseModel, Field
@@ -20,7 +21,8 @@ from github_research_mcp.models.repository.tree import (
     RepositoryFileCountEntry,
     RepositoryTree,
 )
-from github_research_mcp.servers.code import BasicFileInfo, CodeServer, File, FileWithMatches
+from github_research_mcp.sampling.utility import sampling_tool_from_tool
+from github_research_mcp.servers.code import CodeServer
 from github_research_mcp.servers.prompts.summarize_repository import OUTPUT_FORMAT, SUMMARIZE_SYSTEM_PROMPT
 from github_research_mcp.servers.research import (
     DEFAULT_TRUNCATE_README_CHARACTERS,
@@ -55,7 +57,7 @@ def dump_model_as_yaml(model: BaseModel | Sequence[BaseModel], /) -> str:
     return "\n".join([yaml.safe_dump(item.model_dump(), sort_keys=False, indent=1, width=400) for item in model])
 
 
-class SummaryServer:
+class AgentsMdServer:
     """A Research Server that provides additional tools for summarization.
 
     Uses FastMCP 3.0's ctx.sample() with tools for agentic repository exploration
@@ -81,9 +83,7 @@ class SummaryServer:
         ] = (
             self.research_server.get_readmes(owner=owner, repo=repo),
             self.research_server.research_client.get_repository_tree(owner=owner, repo=repo),
-            self.research_server.get_file_extension_statistics(
-                owner=owner, repo=repo, top_n=SUMMARY_EXTENSION_STATISTICS_TOP_N
-            ),
+            self.research_server.get_file_extension_statistics(owner=owner, repo=repo, top_n=SUMMARY_EXTENSION_STATISTICS_TOP_N),
         )
 
         readmes, repository_tree, file_extension_statistics = await asyncio.gather(*tasks)
@@ -116,90 +116,34 @@ The following is first {SUMMARY_REPOSITORY_TREE_DEPTH} levels deep of the reposi
     def _get_sampling_tools(self, owner: OWNER, repo: REPO) -> list[SamplingTool]:
         """Create SamplingTools for the code server with owner/repo bound.
 
-        Uses closures to bind owner and repo, eliminating the need for
-        ToolTransformConfig and Client wrapping.
+        Uses TransformedTool to hide owner/repo args and set their defaults,
+        reusing existing tested CodeServer methods.
         """
-        code_server = self.code_server
+        hide_owner_repo = {
+            "owner": ArgTransform(hide=True, default=owner),
+            "repo": ArgTransform(hide=True, default=repo),
+        }
 
-        async def get_file(path: str, truncate_lines: int = 100) -> File:
-            """Get a file from the repository.
-
-            Args:
-                path: The path to the file in the repository.
-                truncate_lines: Maximum number of lines to return.
-            """
-            return await code_server.get_file(owner=owner, repo=repo, path=path, truncate_lines=truncate_lines)
-
-        async def get_files(paths: list[str], truncate_lines: int = 100) -> list[File]:
-            """Get multiple files from the repository (up to 20 files).
-
-            Args:
-                paths: List of file paths to retrieve.
-                truncate_lines: Maximum number of lines per file.
-            """
-            return await code_server.get_files(owner=owner, repo=repo, paths=paths, truncate_lines=truncate_lines)
-
-        async def find_files(
-            include_globs: list[str] | None = None,
-            exclude_globs: list[str] | None = None,
-            include_types: list[str] | None = None,
-            exclude_types: list[str] | None = None,
-            max_results: int = 100,
-        ) -> list[BasicFileInfo]:
-            """Find files (names/paths, not contents!) in the repository.
-
-            Args:
-                include_globs: Glob patterns to include (e.g., '*.py').
-                exclude_globs: Glob patterns to exclude.
-                include_types: File types to include (e.g., 'python').
-                exclude_types: File types to exclude.
-                max_results: Maximum number of results.
-            """
-            return await code_server.find_files(
-                owner=owner,
-                repo=repo,
-                include_globs=include_globs,
-                exclude_globs=exclude_globs,
-                include_types=include_types,
-                exclude_types=exclude_types,
-                max_results=max_results,
-            )
-
-        async def search_code(
-            patterns: list[str],
-            include_globs: list[str] | None = None,
-            exclude_globs: list[str] | None = None,
-            include_types: list[str] | None = None,
-            exclude_types: list[str] | None = None,
-            max_results: int = 30,
-        ) -> list[FileWithMatches]:
-            """Search the code in the repository using regex patterns.
-
-            Args:
-                patterns: Regular expressions to search for in code contents.
-                include_globs: Glob patterns to include.
-                exclude_globs: Glob patterns to exclude.
-                include_types: File types to include.
-                exclude_types: File types to exclude.
-                max_results: Maximum number of matching files.
-            """
-            return await code_server.search_code(
-                owner=owner,
-                repo=repo,
-                patterns=patterns,
-                include_globs=include_globs,
-                exclude_globs=exclude_globs,
-                include_types=include_types,
-                exclude_types=exclude_types,
-                max_results=max_results,
-            )
-
-        return [
-            SamplingTool.from_function(get_file),
-            SamplingTool.from_function(get_files),
-            SamplingTool.from_function(find_files),
-            SamplingTool.from_function(search_code),
+        transformed_tools = [
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.get_file),
+                transform_args=hide_owner_repo,
+            ),
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.get_files),
+                transform_args=hide_owner_repo,
+            ),
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.find_files),
+                transform_args=hide_owner_repo,
+            ),
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.search_code),
+                transform_args=hide_owner_repo,
+            ),
         ]
+
+        return [sampling_tool_from_tool(t, logger=self.logger) for t in transformed_tools]
 
     async def summarize_repository(self, owner: OWNER, repo: REPO) -> RepositorySummary:
         """Generate an AGENTS.md summary for a repository.
@@ -258,7 +202,7 @@ tool to submit the RepositorySummary with your generated AGENTS.md content.
             result_type=RepositorySummary,
             max_tokens=10000,
             temperature=0.3,
-            model_preferences=ModelPreferences(hints=[ModelHint(name="gemini-2.5-flash")]),
+            model_preferences=ModelPreferences(hints=[ModelHint(name="gemini-3-flash-preview")]),
         )
 
         self.logger.info(f"Summarizing repository {owner}/{repo}. Summary complete.")

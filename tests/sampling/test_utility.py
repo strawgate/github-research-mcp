@@ -8,10 +8,8 @@ from fastmcp import Client, Context, FastMCP
 from fastmcp.server.context import SamplingResult
 from fastmcp.server.sampling import SamplingTool
 from inline_snapshot import snapshot
+from mcp.types import SamplingMessage, TextContent
 from pydantic import BaseModel, Field
-
-from github_research_mcp.sampling.utility import new_sampling_message
-from tests.servers.test_summary import get_result_from_call_tool_result
 
 
 class TrackingServer:
@@ -63,6 +61,7 @@ class AMadeUpPerson(BaseModel):
 
 async def test_native_structured_sample(sampling_handler, tool_server: FastMCP[Any]):
     """Test that ctx.sample() with result_type produces structured output."""
+    _ = tool_server  # Fixture required but value not used
     server = FastMCP[Any](
         name="Test Server",
         sampling_handler=sampling_handler,
@@ -75,7 +74,9 @@ async def test_native_structured_sample(sampling_handler, tool_server: FastMCP[A
         nonlocal sampling_result
         sampling_result = await context.sample(
             system_prompt="You are a helpful assistant.",
-            messages=[new_sampling_message("user", "Return a person object with name John and age 30.")],
+            messages=[
+                SamplingMessage(role="user", content=TextContent(type="text", text="Return a person object with name John and age 30."))
+            ],
             result_type=AMadeUpPerson,
         )
 
@@ -113,7 +114,9 @@ class TestNativeToolCalling:
         async def test_structured_sample(context: Context) -> AMadeUpPerson:  # pyright: ignore[reportUnusedFunction]
             result: SamplingResult[AMadeUpPerson] = await context.sample(
                 system_prompt="You are a helpful assistant.",
-                messages=[new_sampling_message("user", "Return a person object with name John and age 30.")],
+                messages=[
+                    SamplingMessage(role="user", content=TextContent(type="text", text="Return a person object with name John and age 30."))
+                ],
                 result_type=AMadeUpPerson,
             )
             return result.result
@@ -166,10 +169,9 @@ class TestNativeToolCalling:
         assert tool_one_calls == 1
 
 
-async def test_native_tool_calling_with_structured_output(
-    sampling_handler, tool_server: FastMCP[Any], tracking_server: TrackingServer
-):
+async def test_native_tool_calling_with_structured_output(sampling_handler, tool_server: FastMCP[Any], tracking_server: TrackingServer):
     """Test that ctx.sample() can use tools AND produce structured output."""
+    _ = tool_server  # Fixture required but value not used
     server = FastMCP[Any](
         name="Test Server",
         sampling_handler=sampling_handler,
@@ -196,7 +198,9 @@ async def test_native_tool_calling_with_structured_output(
         nonlocal sampling_result
         sampling_result = await context.sample(
             system_prompt="You are a helpful assistant.",
-            messages=[new_sampling_message("user", "Return a person object with name John and age 30.")],
+            messages=[
+                SamplingMessage(role="user", content=TextContent(type="text", text="Return a person object with name John and age 30."))
+            ],
             tools=sampling_tools,
             result_type=AMadeUpPerson,
         )

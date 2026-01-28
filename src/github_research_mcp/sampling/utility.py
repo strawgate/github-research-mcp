@@ -4,49 +4,49 @@ This module provides helper functions for working with FastMCP's sampling API.
 Most sampling functionality is now handled by FastMCP's ctx.sample() method.
 """
 
-from typing import Literal
+import inspect
+from logging import Logger
+from typing import Any
 
-from mcp.types import (
-    SamplingMessage,
-    TextContent,
-)
-
-
-def new_sampling_message(role: Literal["user", "assistant"], content: str | list[str]) -> SamplingMessage:
-    """Create a SamplingMessage with text content.
-
-    Args:
-        role: The role of the message ("user" or "assistant").
-        content: The text content, either as a string or list of strings (joined with newlines).
-
-    Returns:
-        A SamplingMessage with the specified role and text content.
-    """
-    if isinstance(content, list):
-        content = "\n".join(content)
-
-    return SamplingMessage(role=role, content=TextContent(type="text", text=content))
+from fastmcp.server.sampling import SamplingTool
+from fastmcp.tools.function_tool import FunctionTool
+from fastmcp.tools.tool_transform import TransformedTool
 
 
-def new_assistant_sampling_message(content: str | list[str]) -> SamplingMessage:
-    """Create an assistant SamplingMessage with text content.
+def sampling_tool_from_tool(
+    tool: FunctionTool | TransformedTool,
+    logger: Logger | None = None,
+) -> SamplingTool:
+    """Convert a FunctionTool or TransformedTool to a SamplingTool.
+
+    This allows using TransformedTool's argument hiding/defaulting capabilities
+    with ctx.sample()'s tool calling.
 
     Args:
-        content: The text content, either as a string or list of strings.
+        tool: A FunctionTool (from Tool.from_function) or TransformedTool instance.
+        logger: Optional logger to log tool invocations. If provided, logs each call.
 
     Returns:
-        A SamplingMessage with role="assistant" and the specified text content.
+        A SamplingTool that wraps the tool's function with its schema.
     """
-    return new_sampling_message("assistant", content)
+    fn = tool.fn
 
+    if logger is not None:
+        original_fn = fn
 
-def new_user_sampling_message(content: str | list[str]) -> SamplingMessage:
-    """Create a user SamplingMessage with text content.
+        async def logging_wrapper(**kwargs: Any) -> Any:
+            logger.info(f"Sampling tool '{tool.name}' called with args: {kwargs}")
+            result = original_fn(**kwargs)
+            if inspect.isawaitable(result):
+                result = await result
+            logger.info(f"Sampling tool '{tool.name}' completed")
+            return result
 
-    Args:
-        content: The text content, either as a string or list of strings.
+        fn = logging_wrapper
 
-    Returns:
-        A SamplingMessage with role="user" and the specified text content.
-    """
-    return new_sampling_message("user", content)
+    return SamplingTool(
+        name=tool.name,
+        description=tool.description,
+        parameters=tool.parameters,
+        fn=fn,
+    )

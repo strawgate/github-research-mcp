@@ -12,7 +12,7 @@ from github_research_mcp.clients.github import GitHubResearchClient
 from github_research_mcp.sampling.handler import get_sampling_handler
 from github_research_mcp.servers.code import CodeServer
 from github_research_mcp.servers.research import ResearchServer
-from github_research_mcp.servers.summary import SummaryServer
+from github_research_mcp.servers.summary import AgentsMdServer
 
 logger: Logger = get_logger(name=__name__)
 
@@ -32,8 +32,8 @@ if enable_summaries:
     code_server: CodeServer = CodeServer(logger=logger, clone_dir=Path("code_server"))
     _ = code_server.register_tools(mcp=mcp)
 
-    summary_server: SummaryServer = SummaryServer(research_server=research_server, code_server=code_server, logger=logger)
-    _ = summary_server.register_tools(fastmcp=mcp)
+    agents_md_server: AgentsMdServer = AgentsMdServer(research_server=research_server, code_server=code_server, logger=logger)
+    _ = agents_md_server.register_tools(fastmcp=mcp)
 
 
 @click.command()

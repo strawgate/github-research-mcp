@@ -10,6 +10,7 @@ from github_research_mcp.models.graphql.fragments import (
     Issue,
     PullRequest,
 )
+from github_research_mcp.models.graphql.pull_request_reviews import Review
 
 
 class Comment(BaseModel):
@@ -102,6 +103,7 @@ class TimelineItem(BaseModel):
 class GqlPullRequestWithDetails(PullRequest):
     comments: list[Comment]
     timeline_items: list[TimelineItem] = Field(validation_alias=AliasChoices("timelineItems", "timeline_items"))
+    reviews: list[Review] = Field(default_factory=list)
 
     @field_validator("comments", mode="before")
     @classmethod
@@ -115,12 +117,19 @@ class GqlPullRequestWithDetails(PullRequest):
         # remove nodes which are empty dictionaries
         return [node for node in nodes if node != {}]  # pyright: ignore[reportAny]
 
+    @field_validator("reviews", mode="before")
+    @classmethod
+    def flatten_reviews(cls, value: Any) -> list[Review]:  # pyright: ignore[reportAny]
+        if value is None:
+            return []
+        return extract_nodes(value)
+
     @staticmethod
     @override
     def graphql_fragments() -> set[str]:
         base_fragments: set[str] = PullRequest.graphql_fragments()
 
-        return {*base_fragments, *Comment.graphql_fragments(), *TimelineItem.graphql_fragments()}
+        return {*base_fragments, *Comment.graphql_fragments(), *TimelineItem.graphql_fragments(), *Review.graphql_fragments()}
 
     def to_pull_request(self) -> PullRequest:
         return PullRequest(**self.model_dump())  # pyright: ignore[reportAny]
@@ -159,6 +168,7 @@ class GqlGetPullRequest(BaseGqlQuery):
                 $pull_request_number: Int!
                 $limit_comments: Int!
                 $limit_events: Int!
+                $limit_reviews: Int!
             ) {
                 repository(owner: $owner, name: $repo) {
                     issueOrPullRequest(number: $pull_request_number) {
@@ -202,6 +212,11 @@ class GqlGetPullRequest(BaseGqlQuery):
                                     }
                                 }
                             }
+                            reviews(last: $limit_reviews) {
+                                nodes {
+                                    ...gqlReview
+                                }
+                            }
                         }
                     }
                 }
@@ -213,7 +228,7 @@ class GqlGetPullRequest(BaseGqlQuery):
 
     @staticmethod
     def to_graphql_query_variables(
-        owner: str, repo: str, pull_request_number: int, limit_comments: int, limit_events: int
+        owner: str, repo: str, pull_request_number: int, limit_comments: int, limit_events: int, limit_reviews: int = 20
     ) -> dict[str, Any]:
         return {
             "owner": owner,
@@ -221,6 +236,7 @@ class GqlGetPullRequest(BaseGqlQuery):
             "pull_request_number": pull_request_number,
             "limit_comments": limit_comments,
             "limit_events": limit_events,
+            "limit_reviews": limit_reviews,
         }
 
 
