@@ -9,13 +9,14 @@ dependencies = [
     "click>=8.3.0",
     "diskcache>=5.6.3",
     "elasticsearch>=9.1.1",
-    "fastmcp>=2.3.5",
+    "fastmcp==3.0.0b1",
     "githubkit>=0.13.2",
     "gitpython>=3.1.45",
     "google-genai>=1.37.0",
     "makefun>=1.16.0",
     "mcp>=1.9.0",
     "openai>=1.106.1",
+    "py-key-value-aio[elasticsearch]>=0.2.7",
     "pydantic>=2.11.7",
     "rpygrep>=0.2.0",
 ]
@@ -25,10 +26,14 @@ github-research-mcp = "github_research_mcp.main:run_mcp"
 agents-md-generator = "github_research_mcp.agents_md:run_mcp"
 code-search = "github_research_mcp.code_search:run_mcp"
 
+[tool.uv]
+prerelease = "explicit"
+
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 env_files = [".test.env"]
-addopts = ["--inline-snapshot=disable","-vv","-s"]
+addopts = ["--inline-snapshot=fix,create","-vv","-s"]
 markers = [
     "skip_on_ci: Skip running the test when running on CI",
 ]

@@ -46,7 +46,7 @@ def new_mcp_server():
     validated_code_search_tool: Tool = TransformedTool.from_tool(tool=code_search_tool, transform_fn=validate_code_search)
 
     return FastMCP[None](
-        name="Agents.md Generator",
+        name="GitHub Code Search",
         sampling_handler=get_sampling_handler(),
         sampling_handler_behavior="always",
         tools=[validated_code_search_tool],

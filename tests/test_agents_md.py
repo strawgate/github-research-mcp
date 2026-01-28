@@ -38,7 +38,15 @@ async def test_agents_md_mcp_client(agents_md_mcp_client: Client[FastMCPTranspor
                     "required": ["owner", "repo"],
                     "type": "object",
                 },
-            }
+            },
+            {
+                "name": "generate_contributing_md",
+                "inputSchema": {
+                    "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}},
+                    "required": ["owner", "repo"],
+                    "type": "object",
+                },
+            },
         ]
     )
 
@@ -47,5 +55,13 @@ async def test_agents_md_mcp_client_generate_agents_md(agents_md_mcp_client: Cli
     result: CallToolResult = await agents_md_mcp_client.call_tool(
         "generate_agents_md",
         arguments={"owner": "strawgate", "repo": "github-issues-e2e-test"},
+    )
+    assert result.structured_content is not None
+
+
+async def test_agents_md_mcp_client_generate_contributing_md(agents_md_mcp_client: Client[FastMCPTransport]) -> None:
+    result: CallToolResult = await agents_md_mcp_client.call_tool(
+        "generate_contributing_md",
+        arguments={"owner": "elastic", "repo": "beats"},
     )
     assert result.structured_content is not None

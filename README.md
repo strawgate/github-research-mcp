@@ -44,7 +44,7 @@ Try it out!
 
 ## Sampling Fallback
 
-For clients that dont support sampling, you can provide an API key for either Google or OpenAI to enable sampling fallback -- where the server performs an AI call to generate the response instead of relying on the client's sampling capabilities.
+For clients that don't support sampling, you can provide an API key for either Google or OpenAI to enable sampling fallback -- where the server performs an AI call to generate the response instead of relying on the client's sampling capabilities.
 
 ## Self Hosting GitHub Research MCP
 
@@ -66,11 +66,11 @@ Note: To disable AI-powered summarization, set `DISABLE_SUMMARIES=true`.
 - `GITHUB_TOKEN` or `GITHUB_PERSONAL_ACCESS_TOKEN`: Required for GitHub API access
 
 **Sampling Fallback:**
-For clients that dont support sampling, you can provide an API key for either Google or OpenAI to enable sampling fallback -- where the server performs an AI call to generate the response instead of relying on the client's sampling capabilities.
+For clients that don't support sampling, you can provide an API key for either Google or OpenAI to enable sampling fallback -- where the server performs an AI call to generate the response instead of relying on the client's sampling capabilities.
 
 - Google AI (default):
   - `GOOGLE_API_KEY`: Required to enable summarization and research tools
-  - `GOOGLE_MODEL`: Gemini model to use (default: `gemini-2.5-flash`)
+  - `GOOGLE_MODEL`: Gemini model to use (default: `gemini-3-flash-preview`)
 - OpenAI (optional alternative):
   - `OPENAI_API_KEY`: If using OpenAI with a compatible sampling handler
   - `OPENAI_MODEL`: OpenAI model (e.g., `gpt-4o`) if using OpenAI

@@ -99,19 +99,6 @@ class FileMissingError(Exception):
         super().__init__(f"File {path} not found in repository {owner}/{repo}")
 
 
-# class FileLines(RootModel[dict[int, str]]):
-#     """Lines of a file."""
-
-#     @classmethod
-#     def from_text(cls, text: str) -> "FileLines":
-#         return cls(root=dict(enumerate(text.splitlines(keepends=True))))
-
-#     def truncate(self, truncate_lines: int) -> "FileLines":
-#         if truncate_lines >= len(self.root):
-#             return self
-#         return self.model_copy(update={"root": dict(list(self.root.items())[:truncate_lines])})
-
-
 class FileLines(RootModel[dict[int, str]]):
     root: dict[int, str] = Field(
         default_factory=dict,
@@ -250,10 +237,6 @@ class LocalRepository(BaseModel):
         url: AnyHttpUrl = self.generate_file_url(path)
 
         return File.from_text(
-            # owner=self.owner,
-            # repo=self.repo,
-            # branch=self.branch,
-            # path=path,
             url=url,
             text=file_text,
             truncate_lines=truncate_lines,

@@ -1,15 +1,18 @@
+"""Summary server for generating repository summaries using FastMCP 3.0 sampling."""
+
 import asyncio
 from collections.abc import Sequence
 from logging import Logger
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import yaml
-from fastmcp.client import Client
+from fastmcp.server.dependencies import get_context
+from fastmcp.server.sampling import SamplingResult, SamplingTool
 from fastmcp.server.server import FastMCP
 from fastmcp.tools import Tool
-from fastmcp.tools.tool_transform import ArgTransformConfig, ToolTransformConfig
+from fastmcp.tools.tool_transform import ArgTransform, TransformedTool
 from fastmcp.utilities.logging import get_logger
-from mcp.types import ModelHint, ModelPreferences, SamplingMessage
+from mcp.types import ModelHint, ModelPreferences
 from pydantic import BaseModel, Field
 
 from github_research_mcp.clients.models.github import Repository, RepositoryFileWithContent
@@ -18,12 +21,7 @@ from github_research_mcp.models.repository.tree import (
     RepositoryFileCountEntry,
     RepositoryTree,
 )
-from github_research_mcp.sampling.utility import (
-    multi_turn_tool_calling_sample,
-    new_user_sampling_message,
-    sample,
-    sampling_is_supported,
-)
+from github_research_mcp.sampling.utility import sampling_tool_from_tool
 from github_research_mcp.servers.code import CodeServer
 from github_research_mcp.servers.prompts.summarize_repository import OUTPUT_FORMAT, SUMMARIZE_SYSTEM_PROMPT
 from github_research_mcp.servers.research import (
@@ -32,34 +30,39 @@ from github_research_mcp.servers.research import (
     ResearchServer,
 )
 from github_research_mcp.servers.shared.annotations import OWNER, REPO
-from github_research_mcp.servers.shared.errors import SamplingSupportRequiredError
 
 if TYPE_CHECKING:
     from types import CoroutineType
+
+    from fastmcp.server.context import Context
 
 SUMMARY_REPOSITORY_TREE_DEPTH = 4
 SUMMARY_EXTENSION_STATISTICS_TOP_N = 20
 
 
-class RepositorySummary(Repository):
-    """A summary of a repository."""
+class RepositorySummary(BaseModel):
+    """A summary of a repository - used as the structured output type for ctx.sample()."""
 
-    summary: str = Field(description="The summary of the repository.")
-
-    @classmethod
-    def from_repository(cls, repository: Repository, summary: str) -> Self:
-        return cls(**repository.model_dump(), summary=summary)  # pyright: ignore[reportAny]
+    name: str = Field(description="The name of the repository.")
+    full_name: str = Field(description="The full name of the repository (owner/repo).")
+    description: str | None = Field(default=None, description="The repository description.")
+    summary: str = Field(description="The generated AGENTS.md summary of the repository.")
 
 
 def dump_model_as_yaml(model: BaseModel | Sequence[BaseModel], /) -> str:
+    """Dump a Pydantic model or sequence of models as YAML."""
     if isinstance(model, BaseModel):
         return yaml.safe_dump(model.model_dump(), sort_keys=False, indent=1, width=400)
 
     return "\n".join([yaml.safe_dump(item.model_dump(), sort_keys=False, indent=1, width=400) for item in model])
 
 
-class SummaryServer:
-    """A Research Server that provides additional tools for summarization."""
+class AgentsMdServer:
+    """A Research Server that provides additional tools for summarization.
+
+    Uses FastMCP 3.0's ctx.sample() with tools for agentic repository exploration
+    and structured output for generating AGENTS.md summaries.
+    """
 
     def __init__(self, research_server: ResearchServer, code_server: CodeServer, logger: Logger | None = None):
         self.logger: Logger = logger or get_logger(name=__name__)
@@ -67,21 +70,12 @@ class SummaryServer:
         self.code_server: CodeServer = code_server
 
     def register_tools(self, fastmcp: FastMCP[Any]) -> FastMCP[Any]:
+        """Register the summarize_repository tool with the FastMCP instance."""
         _ = fastmcp.add_tool(tool=Tool.from_function(fn=self.summarize_repository))
-
         return fastmcp
 
-    def require_sampling_support(self) -> None:
-        """Raise a SamplingSupportRequiredError if the client does not support sampling."""
-
-        if not sampling_is_supported():
-            self.logger.warning(
-                "A connected client does not support sampling. Sampling support is required to use the summarization tools."
-            )
-
-            raise SamplingSupportRequiredError
-
     async def _get_info_for_summary(self, repository: Repository, owner: OWNER, repo: REPO) -> str:
+        """Gather initial repository information for the summary prompt."""
         tasks: tuple[
             CoroutineType[Any, Any, list[RepositoryFileWithContent]],
             CoroutineType[Any, Any, RepositoryTree],
@@ -119,84 +113,98 @@ The following is first {SUMMARY_REPOSITORY_TREE_DEPTH} levels deep of the reposi
 
         return user_prompt
 
-    def _code_server_tools_client(self, owner: OWNER, repo: REPO) -> Client[Any]:
-        if not self.code_server:
-            msg = "Code server is not set"
-            raise ValueError(msg)
+    def _get_sampling_tools(self, owner: OWNER, repo: REPO) -> list[SamplingTool]:
+        """Create SamplingTools for the code server with owner/repo bound.
 
-        owner_repo_transform_config = ToolTransformConfig(
-            arguments={
-                "owner": ArgTransformConfig(default=owner, hide=True),
-                "repo": ArgTransformConfig(default=repo, hide=True),
-            }
-        )
+        Uses TransformedTool to hide owner/repo args and set their defaults,
+        reusing existing tested CodeServer methods.
+        """
+        hide_owner_repo = {
+            "owner": ArgTransform(hide=True, default=owner),
+            "repo": ArgTransform(hide=True, default=repo),
+        }
 
-        fastmcp: FastMCP[Any] = FastMCP[Any](
-            name="Code Server Tools Client",
-            tool_transformations={
-                "get_file": owner_repo_transform_config,
-                "get_files": owner_repo_transform_config,
-                "find_files": owner_repo_transform_config,
-                "search_code": owner_repo_transform_config,
-                "get_file_types_for_search": ToolTransformConfig(enabled=False),
-            },
-        )
-
-        _ = self.code_server.register_tools(mcp=fastmcp)
-
-        return Client[Any](transport=fastmcp)
-
-    async def summarize_repository(self, owner: OWNER, repo: REPO) -> RepositorySummary:
-        repository: Repository = await self.research_server.research_client.get_repository(owner=owner, repo=repo)
-
-        tools_client = self._code_server_tools_client(owner=owner, repo=repo)
-
-        initial_user_prompt = await self._get_info_for_summary(repository=repository, owner=owner, repo=repo)
-
-        instructions = """
-# Tool Usage and Rounds
-
-Each time you are prompted to select tools is called a "round". You have 5 rounds to complete your research.
-
-You can call up to 15 tools per round:
-- You may request 10 distinct calls to the `get_files` tool per round.
-    Each call to `get_files` can target up to 8 files meaning you can request up to 80 files per round.
-- You may request 5 distinct calls to the `find_files` tool per round.
-- You may request 5 distinct calls to the `search_code` tool per round.
-
-You will not be providing the summary yet. You are only gathering information.
-"""
-
-        messages: list[SamplingMessage] = [
-            new_user_sampling_message(content=initial_user_prompt),
+        transformed_tools = [
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.get_file),
+                transform_args=hide_owner_repo,
+            ),
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.get_files),
+                transform_args=hide_owner_repo,
+            ),
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.find_files),
+                transform_args=hide_owner_repo,
+            ),
+            TransformedTool.from_tool(
+                tool=Tool.from_function(fn=self.code_server.search_code),
+                transform_args=hide_owner_repo,
+            ),
         ]
 
-        self.logger.info(f"Summarizing repository {owner}/{repo}. Starting tool calling.")
+        return [sampling_tool_from_tool(t, logger=self.logger) for t in transformed_tools]
 
-        new_messages: list[SamplingMessage] = await multi_turn_tool_calling_sample(
+    async def summarize_repository(self, owner: OWNER, repo: REPO) -> RepositorySummary:
+        """Generate an AGENTS.md summary for a repository.
+
+        This tool uses FastMCP 3.0's ctx.sample() with tool calling to research
+        and summarize a GitHub repository into a machine-actionable instruction set.
+        """
+        # Get the context for sampling
+        ctx: Context = get_context()
+
+        # Get repository metadata
+        repository: Repository = await self.research_server.research_client.get_repository(owner=owner, repo=repo)
+
+        # Get initial information for the prompt
+        initial_user_prompt = await self._get_info_for_summary(repository=repository, owner=owner, repo=repo)
+
+        # Get the sampling tools with owner/repo bound
+        tools = self._get_sampling_tools(owner=owner, repo=repo)
+
+        # Create the full prompt with instructions
+        full_prompt = f"""{initial_user_prompt}
+
+# Your Task
+
+You have access to tools to explore the repository:
+- `get_file` / `get_files`: Retrieve file contents by path
+- `find_files`: Find files by glob patterns and types
+- `search_code`: Search for code patterns using regex
+
+Use these tools to gather the information you need to create a comprehensive AGENTS.md summary.
+Focus on:
+1. Build/test/lint commands and configuration
+2. Architecture and key directories
+3. Code style and conventions
+4. Dependencies and compatibility requirements
+
+**CRITICAL**: When you have gathered enough information, you MUST call the `final_response` tool
+to provide your output. Do NOT return a text response - you must ALWAYS use the `final_response`
+tool to submit the RepositorySummary with your generated AGENTS.md content.
+
+{OUTPUT_FORMAT}
+"""
+
+        self.logger.info(f"Summarizing repository {owner}/{repo}. Starting sampling with tools.")
+
+        # Use ctx.sample() with tools and structured output
+        # FastMCP handles:
+        # - Multi-turn tool calling loop (up to 100 iterations)
+        # - Tool execution via SamplingTool.run()
+        # - final_response tool for structured output
+        # - Validation against RepositorySummary
+        result: SamplingResult[RepositorySummary] = await ctx.sample(
+            messages=full_prompt,
             system_prompt=SUMMARIZE_SYSTEM_PROMPT,
-            messages=[*messages, new_user_sampling_message(content=instructions)],
-            client=tools_client,
-            max_tokens=4000,
+            tools=tools,
+            result_type=RepositorySummary,
+            max_tokens=10000,
             temperature=0.3,
-            max_tool_calls=10,
-            parallel_tool_calls=True,
-            max_turns=5,
-            model_preferences=ModelPreferences(hints=[ModelHint(name="gemini-2.5-flash")]),
-        )
-
-        self.logger.info(f"Summarizing repository {owner}/{repo}. Tool calling complete. Starting summary.")
-
-        messages.extend([*new_messages, new_user_sampling_message(content="You will now summarize the repository.")])
-
-        summary, _ = await sample(
-            system_prompt=SUMMARIZE_SYSTEM_PROMPT,
-            messages=[*messages, new_user_sampling_message(content="Remember the desired output format " + OUTPUT_FORMAT)],
-            max_tokens=6000,
-            temperature=0.1,
-            model_preferences=ModelPreferences(hints=[ModelHint(name="gemini-2.5-flash")]),
+            model_preferences=ModelPreferences(hints=[ModelHint(name="gemini-3-flash-preview")]),
         )
 
         self.logger.info(f"Summarizing repository {owner}/{repo}. Summary complete.")
 
-        return RepositorySummary.from_repository(repository=repository, summary=summary)
+        return result.result

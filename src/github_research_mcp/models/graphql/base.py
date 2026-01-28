@@ -22,7 +22,3 @@ def extract_nodes(value: Any) -> list[Any]:  # pyright: ignore[reportAny]
 
     msg = f"Expected a list of nodes, got {value}"
     raise ValueError(msg)
-
-
-class Nodes[T](BaseModel):
-    nodes: list[T]
